@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "repository": "skellyruno/skell-silence-vst",
+  "quick4_commit": "e805e0724ac71ddf58d048eaf4817a8f5660dc99",
+  "inspected_commit": "5a3d6b6b709108a39ea04bdb9e1428c5cc927be4",
+  "inspected_cmake_blob": "083c6f582a33702c747e511d08b10a2b9746bc7a",
+  "mode": "legacy-router",
+  "profile": "skell-silence-vst",
+  "target": "SkellSilenceUIRenderer",
+  "option": "SKELL_SILENCE_BUILD_UI_RENDERER",
+  "juce_tag": "8.0.12",
+  "verification": "preflight-only; native exact-revision checks required"
+}
