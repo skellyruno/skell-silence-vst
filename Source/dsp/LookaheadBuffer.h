@@ -11,29 +11,34 @@ public:
     for(auto& v : channels) v.assign(length,0.0f);
     length_=length; reset();
   }
-  void reset() noexcept { for(auto& v:channels) std::fill(v.begin(),v.end(),0.0f); writePos=0; }
+  // Transport resets run in processBlock. Invalidate old samples logically
+  // instead of clearing up to 17 seconds per channel on the audio thread.
+  void reset() noexcept { writePos=0; written=0; }
   void push(int channel,float sample) noexcept { channels[size_t(channel)][writePos]=sample; }
   float delayed(int channel,int latency) const noexcept {
     if(latency<=0) return channels[size_t(channel)][writePos];
     auto delay=std::min<size_t>(size_t(latency),length_-1);
+    if(delay>written) return 0.0f;
     // No modulo on every delayed stereo sample.
     const auto index=writePos>=delay?writePos-delay:length_-(delay-writePos);
     return channels[size_t(channel)][index];
   }
-  void next() noexcept { if(++writePos==length_) writePos=0; }
+  void next() noexcept {
+    if(++writePos==length_) writePos=0;
+    if(written<length_) ++written;
+  }
 private:
   std::vector<float> channels[2];
-  size_t length_=1,writePos=0;
+  size_t length_=1,writePos=0,written=0;
 };
 class HistoryBuffer {
 public:
   void prepare(double sr){
     samples.assign(std::max<size_t>(4096,size_t(sr*17.0)),0.0f);
-    position=0;writeIndex=0;
+    reset();
   }
-  void reset(int64_t absolutePosition=0){
-    std::fill(samples.begin(),samples.end(),0.0f);
-    position=std::max<int64_t>(0,absolutePosition);
+  void reset(int64_t absolutePosition=0) noexcept {
+    firstWritten=position=std::max<int64_t>(0,absolutePosition);
     // reset() may also be called before prepare() by a host wrapper.
     writeIndex=samples.empty()?0:size_t(position)%samples.size();
   }
@@ -43,12 +48,13 @@ public:
     if(++writeIndex==samples.size())writeIndex=0;
   }
   float read(double sampleTime) const noexcept {
-    if(sampleTime<0 || sampleTime>=double(position) || position-double(sampleTime)>=double(samples.size()-2)) return 0;
+    if(samples.empty() || sampleTime<0 || sampleTime>=double(position) || position-double(sampleTime)>=double(samples.size()-2)) return 0;
     const auto p=int64_t(std::floor(sampleTime));
     const auto frac=float(sampleTime-double(p));
     const auto index=size_t(p)%samples.size();
     const auto next=index+1==samples.size()?0:index+1;
-    const float a=samples[index],b=samples[next];
+    const float a=p>=firstWritten?samples[index]:0.0f;
+    const float b=p+1>=firstWritten && p+1<position?samples[next]:0.0f;
     return a+(b-a)*frac;
   }
   // Four-point Hermite interpolation for variable-rate tape and granular playback.
@@ -63,7 +69,7 @@ public:
     // avoid three more divides and all per-tap wrap checks on the hot path.
     const auto length=samples.size();
     const auto base=size_t(p-1)%length;
-    const float a=samples[base];
+    float a=samples[base];
     float b,c,d;
     if(base+3<length){
       b=samples[base+1];c=samples[base+2];d=samples[base+3];
@@ -77,6 +83,14 @@ public:
       if(++index==length)index=0;
       d=samples[index];
     }
+    // Preserve interpolation across a reset as if the unwritten taps were
+    // cleared; leave the common fully written four-tap path unchanged.
+    if(p-1<firstWritten){
+      if(p+2<firstWritten)return 0.0f;
+      if(p+1<firstWritten)c=0.0f;
+      if(p<firstWritten)b=0.0f;
+      a=0.0f;
+    }
     const float slope=0.5f*(c-a);
     const float t2=t*t,t3=t2*t;
     return (2*t3-3*t2+1)*b+(t3-2*t2+t)*slope+
@@ -84,7 +98,7 @@ public:
   }
 private:
   std::vector<float> samples;
-  int64_t position=0;
+  int64_t position=0,firstWritten=0;
   size_t writeIndex=0;
 };
 }

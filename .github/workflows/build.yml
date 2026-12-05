@@ -77,10 +77,11 @@ jobs:
       - name: Validate VST3 with pluginval
         uses: Tracktion/pluginval/validate@v2.0.0-beta3
         with:
-          plugins: build/SkellSilence_artefacts/Release/VST3/Skell Silence.vst3
+          plugins: dist/Skell Silence.vst3
           strictness-level: 5
           pluginval-version: v2.0.0-beta3
       - uses: actions/upload-artifact@v6
+        if: github.event.repository.private == true
         with:
           name: SkellSilence-Windows
           path: |
