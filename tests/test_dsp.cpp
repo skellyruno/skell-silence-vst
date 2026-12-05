@@ -78,6 +78,17 @@ int main(){
       }
       ring.next();
     }
+    for(int pass=0;pass<2;++pass){
+      ring.reset();
+      for(int i=0;i<20;++i){
+        ring.push(0,2.0f);ring.push(1,-3.0f);
+        for(int d : {0,1,7,19,512,length-1,length*2}){
+          assert(ring.delayed(0,d)==(i>=d?2.0f:0.0f));
+          assert(ring.delayed(1,d)==(i>=d?-3.0f:0.0f));
+        }
+        ring.next();
+      }
+    }
     HistoryBuffer historyRing;historyRing.prepare(rate);
     std::vector<float> ref(size_t(length),0.0f);
     for(int64_t i=0;i<int64_t(length)+64;++i){
@@ -97,6 +108,20 @@ int main(){
       assert(std::abs(historyRing.read(pos)-(b+(c-b)*t))<1e-7f);
       assert(std::abs(historyRing.readCubic(pos)-expected)<1e-7f);
     }
+    // The next ring slot at the live write frontier holds obsolete data after
+    // a wrap, not the unwritten sample used by linear/cubic edge fallback.
+    const auto newest=int64_t(length)+63;
+    assert(std::abs(historyRing.read(double(newest)+0.5)-ref[size_t(newest)%ref.size()]*0.5f)<1e-7f);
+    assert(historyRing.readCubic(double(newest)+0.5)==historyRing.read(double(newest)+0.5));
+    // Seek to a nonzero absolute write index backed by previously used slots.
+    historyRing.reset(length-1);
+    assert(historyRing.read(length-2)==0.0f);
+    assert(historyRing.readCubic(length-3)==0.0f);
+    historyRing.push(2.0f);
+    assert(historyRing.read(length-1.5)==1.0f);
+    assert(historyRing.read(length-0.5)==1.0f);
+    historyRing.push(4.0f);historyRing.push(6.0f);historyRing.push(8.0f);
+    assert(std::abs(historyRing.readCubic(length-0.5)-3.0f)<1e-7f);
     historyRing.reset(1000000);
     for(int i=0;i<100;++i)historyRing.push(float(i)*0.001f);
     assert(std::abs(historyRing.read(1000040.5)-0.0405f)<1e-6f);
